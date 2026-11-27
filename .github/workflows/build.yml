@@ -1,0 +1,62 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      # TMAP SDK(경유지 5곳 넘기기용 TMapTapi)는 Maven에 없어 공식 사이트에서 받는다.
+      # 실패해도 빌드는 계속되고, 앱은 다음 배송지 1곳씩 안내하는 방식으로 동작한다.
+      - name: Download TMAP Android SDK
+        continue-on-error: true
+        run: |
+          set -e
+          mkdir -p /tmp/tmapsdk && cd /tmp/tmapsdk
+          curl -fsSL -o sdk.zip "https://tmapapi.sktelecom.com/download/%5BAndroid%5DTmapSDK_1.74.zip" \
+            || curl -fsSL -o sdk.zip "https://tmapapi.tmapmobility.com/download/%5BAndroid%5DTmapSDK_1.74.zip"
+          unzip -o -q sdk.zip
+          echo "SDK zip contents:"; find . -type f | head -50
+          find . -type f \( -iname '*.jar' -o -iname '*.aar' \) | grep -i -E 'tmap|skt' | while read f; do
+            echo "using $f"; cp "$f" "$GITHUB_WORKSPACE/app/libs/"
+          done
+          ls -la "$GITHUB_WORKSPACE/app/libs"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Rename APK
+        run: cp app/build/outputs/apk/release/app-release.apk autonavi.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: autonavi-apk
+          path: autonavi.apk
+
+      - name: Publish latest release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: 최신 빌드
+          prerelease: true
+          make_latest: false
+          files: autonavi.apk
+          body: |
+            커밋 ${{ github.sha }} 빌드. 휴대폰에서 autonavi.apk 를 받아 설치하세요.
