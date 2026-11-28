@@ -11,7 +11,6 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,7 +37,6 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val prefs = Prefs(this)
         TmapLauncher.init(this, prefs.appKey)
@@ -275,7 +273,12 @@ fun AutoNaviScreen(prefs: Prefs) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("오토네비", fontWeight = FontWeight.Bold) },
+                title = {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text("오토네비", fontWeight = FontWeight.Bold)
+                        Text(" v${BuildConfig.VERSION_NAME}", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
+                    }
+                },
                 actions = {
                     IconButton(onClick = { showSettings = true }) { Icon(Icons.Default.Settings, "설정") }
                 }
@@ -285,7 +288,10 @@ fun AutoNaviScreen(prefs: Prefs) {
             Column(
                 Modifier.fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surface)
-                    .navigationBarsPadding()
+                    .windowInsetsPadding(
+                        WindowInsets.navigationBars.union(WindowInsets.tappableElement)
+                            .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+                    )
                     .imePadding()
                     .padding(12.dp)
             ) {

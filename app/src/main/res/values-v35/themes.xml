@@ -1,0 +1,6 @@
+<resources>
+    <!-- 화면이 시스템 바(삼성 작업표시줄 포함) 아래로 들어가지 않게 -->
+    <style name="Theme.AutoNavi" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
+</resources>

@@ -46,4 +46,4 @@ jobs:
           make_latest: false
           files: autonavi.apk
           body: |
-            커밋 ${{ github.sha }} 빌드. 휴대폰에서 autonavi.apk 를 받아 설치하세요.
+            버전 v0.1.${{ github.run_number }} (커밋 ${{ github.sha }}). 앱 제목 옆 버전이 이 숫자와 같으면 최신입니다.
