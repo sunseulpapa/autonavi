@@ -19,6 +19,11 @@ class Prefs(context: Context) {
         get() = Place.listFromJson(sp.getString("stops", null))
         set(v) = sp.edit().putString("stops", Place.listToJson(v)).apply()
 
+    /** "먼저 방문" 고정한 배송지 */
+    var firstIds: Set<String>
+        get() = sp.getStringSet("firstIds", emptySet()).orEmpty()
+        set(v) = sp.edit().putStringSet("firstIds", v).apply()
+
     var doneIds: Set<String>
         get() = sp.getStringSet("doneIds", emptySet()).orEmpty()
         set(v) = sp.edit().putStringSet("doneIds", v).apply()

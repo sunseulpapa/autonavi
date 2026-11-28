@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -61,6 +62,7 @@ fun AutoNaviScreen(prefs: Prefs) {
     var endMode by remember { mutableStateOf(prefs.endMode) }
     var stops by remember { mutableStateOf(prefs.stops) }
     var doneIds by remember { mutableStateOf(prefs.doneIds) }
+    var firstIds by remember { mutableStateOf(prefs.firstIds) }
     var fixedStart by remember { mutableStateOf(prefs.fixedStart) }
     var currentLoc by remember { mutableStateOf<Place?>(null) }
     var locStatus by remember { mutableStateOf("찾는 중") }
@@ -76,6 +78,7 @@ fun AutoNaviScreen(prefs: Prefs) {
     fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
     fun saveStops(list: List<Place>) { stops = list; prefs.stops = list }
     fun saveDone(set: Set<String>) { doneIds = set; prefs.doneIds = set }
+    fun saveFirst(set: Set<String>) { firstIds = set; prefs.firstIds = set }
     val maxStops = Limits.maxStops(endMode)
 
     fun hasLocPermission() =
@@ -230,7 +233,9 @@ fun AutoNaviScreen(prefs: Prefs) {
                 if (start == null) { toast("현재 위치를 찾지 못했습니다. 출발지를 직접 지정해 주세요"); return@launch }
                 val pending = stops.filter { it.id !in doneIds }
                 val done = stops.filter { it.id in doneIds }
-                val r = RoutePlanner.plan(appKey, start, pending, endMode)
+                val pinned = pending.filter { it.id in firstIds }
+                val rest = pending.filter { it.id !in firstIds }
+                val r = RoutePlanner.planWithPinned(appKey, start, pinned, rest, endMode)
                 saveStops(done + r.stops)
                 summary = buildString {
                     if (r.totalTimeSec != null && r.totalDistanceM != null) {
@@ -422,7 +427,7 @@ fun AutoNaviScreen(prefs: Prefs) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("방문 순서", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     if (stops.isNotEmpty()) {
-                        TextButton(onClick = { saveStops(emptyList()); saveDone(emptySet()); summary = null }) {
+                        TextButton(onClick = { saveStops(emptyList()); saveDone(emptySet()); saveFirst(emptySet()); summary = null }) {
                             Text("전체 삭제")
                         }
                     }
@@ -445,6 +450,17 @@ fun AutoNaviScreen(prefs: Prefs) {
                                 textDecoration = if (done) TextDecoration.LineThrough else null
                             )
                             if (p.address.isNotBlank()) Text(p.address, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (p.id in firstIds) Text("📌 먼저 방문", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                            if (done) Text("✓ 배송 완료 (계산·안내에서 빠짐)", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
+                        }
+                        val first = p.id in firstIds
+                        IconButton(onClick = {
+                            saveFirst(if (first) firstIds - p.id else firstIds + p.id); summary = null
+                        }) {
+                            Icon(
+                                if (first) Icons.Default.PushPin else Icons.Outlined.PushPin, "먼저 방문",
+                                tint = if (first) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                            )
                         }
                         IconButton(enabled = i > 0, onClick = {
                             saveStops(stops.toMutableList().apply { add(i - 1, removeAt(i)) }); summary = null
@@ -453,7 +469,7 @@ fun AutoNaviScreen(prefs: Prefs) {
                             saveStops(stops.toMutableList().apply { add(i + 1, removeAt(i)) }); summary = null
                         }) { Icon(Icons.Default.KeyboardArrowDown, "아래로") }
                         IconButton(onClick = {
-                            saveStops(stops - p); saveDone(doneIds - p.id); summary = null
+                            saveStops(stops - p); saveDone(doneIds - p.id); saveFirst(firstIds - p.id); summary = null
                         }) { Icon(Icons.Default.Close, "삭제") }
                     }
                 }

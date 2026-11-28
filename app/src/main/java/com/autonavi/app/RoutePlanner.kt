@@ -8,6 +8,20 @@ package com.autonavi.app
  */
 object RoutePlanner {
 
+    /** pinned(먼저 방문) 은 지금 순서 그대로 맨 앞에, 나머지는 마지막 고정 지점에서 이어서 최적화. */
+    suspend fun planWithPinned(
+        appKey: String?, start: Place, pinned: List<Place>, rest: List<Place>, mode: EndMode,
+    ): PlanResult {
+        if (pinned.isEmpty()) return plan(appKey, start, rest, mode)
+        if (rest.isEmpty()) return PlanResult(pinned, note = "모두 '먼저 방문'으로 고정되어 있어 순서를 그대로 두었습니다")
+        val r = plan(appKey, pinned.last(), rest, mode)
+        return r.copy(
+            stops = pinned + r.stops,
+            totalTimeSec = null, totalDistanceM = null, // 고정 구간이 빠진 값이라 표시하지 않음
+            note = listOfNotNull("'먼저 방문' ${pinned.size}곳을 앞에 두고 나머지를 최적화했습니다", r.note).joinToString("\n"),
+        )
+    }
+
     suspend fun plan(appKey: String?, start: Place, stops: List<Place>, mode: EndMode): PlanResult {
         val local = RouteSolver.bestOrder(start, stops, mode)
         if (stops.isEmpty()) return PlanResult(emptyList())
