@@ -165,6 +165,64 @@ fun AutoNaviScreen(prefs: Prefs) {
         try { voice.launch(intent) } catch (e: Exception) { toast("이 폰에서 음성 인식을 쓸 수 없습니다") }
     }
 
+    // ---- 연속 음성 입력: 마이크 켜고 여러 주소를 말한 뒤 다시 누르면 한꺼번에 추가 ----
+    var listening by remember { mutableStateOf(false) }
+    var heard by remember { mutableStateOf<List<String>>(emptyList()) }
+    var partial by remember { mutableStateOf("") }
+    var bulkAdding by remember { mutableStateOf(false) }
+    val collector = remember {
+        VoiceCollector(
+            context,
+            onPhrase = { text -> heard = heard + VoiceCollector.splitPhrases(text) },
+            onPartial = { partial = it },
+            onFatal = { msg -> listening = false; toast(msg) },
+        )
+    }
+    DisposableEffect(Unit) { onDispose { collector.stop() } }
+
+    fun addHeardStops(phrases: List<String>) {
+        if (phrases.isEmpty()) return
+        if (appKey.isBlank()) { showSettings = true; toast("먼저 TMAP API 키를 넣어 주세요"); return }
+        bulkAdding = true
+        scope.launch {
+            val added = mutableListOf<String>()
+            val failed = mutableListOf<String>()
+            var list = stops
+            for (ph in phrases) {
+                if (list.size >= maxStops) { failed += "$ph(자리 없음)"; continue }
+                val top = try { TmapApi.searchPlaces(appKey, ph, fixedStart ?: currentLoc).firstOrNull() } catch (e: Exception) { null }
+                if (top == null) { failed += ph; continue }
+                list = list + top.copy(id = "${top.id}#${System.nanoTime()}")
+                added += top.name
+            }
+            saveStops(list); summary = null
+            bulkAdding = false
+            toast(buildString {
+                append("${added.size}곳 추가")
+                if (failed.isNotEmpty()) append(" · 못 찾음: ${failed.joinToString(", ")}")
+            })
+        }
+    }
+
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) { heard = emptyList(); listening = true; collector.start() }
+        else toast("마이크 권한이 있어야 음성으로 여러 곳을 넣을 수 있습니다")
+    }
+    fun toggleContinuousVoice() {
+        if (listening) {
+            collector.stop(); listening = false
+            val phrases = heard + VoiceCollector.splitPhrases(partial)
+            heard = emptyList(); partial = ""
+            addHeardStops(phrases.distinct())
+            return
+        }
+        if (!collector.available) { startVoice(InputTarget.STOP); return }
+        inputTarget = InputTarget.STOP
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            heard = emptyList(); listening = true; collector.start()
+        } else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
     fun optimize() {
         if (stops.isEmpty()) { toast("배송지를 먼저 추가해 주세요"); return }
         planning = true
@@ -301,10 +359,37 @@ fun AutoNaviScreen(prefs: Prefs) {
                                 if (searching) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                                 else Icon(Icons.Default.Search, "검색")
                             }
-                            IconButton(onClick = { startVoice(inputTarget) }) { Icon(Icons.Default.Mic, "음성 입력") }
+                            IconButton(onClick = {
+                                if (inputTarget == InputTarget.START) startVoice(InputTarget.START) else toggleContinuousVoice()
+                            }) {
+                                if (listening) Icon(Icons.Default.Stop, "음성 입력 끝", tint = MaterialTheme.colorScheme.error)
+                                else Icon(Icons.Default.Mic, "음성 입력")
+                            }
                         }
                     }
                 )
+            }
+            if (listening || bulkAdding) {
+                item {
+                    Card(
+                        Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (bulkAdding) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                    Spacer(Modifier.width(8.dp)); Text("주소 찾아서 추가하는 중…")
+                                }
+                            } else {
+                                Text("듣는 중 🎤", fontWeight = FontWeight.Bold)
+                                Text("주소를 하나 말하고 잠깐 쉬고, 다음 주소를 말하세요. 다 말했으면 ■ 버튼을 누르세요.", fontSize = 13.sp)
+                                heard.forEachIndexed { i, h -> Text("${i + 1}. $h", fontSize = 15.sp) }
+                                if (partial.isNotBlank()) Text("… $partial", fontSize = 15.sp, color = MaterialTheme.colorScheme.outline)
+                            }
+                        }
+                    }
+                }
             }
             // 검색 결과
             if (results.isNotEmpty()) {
@@ -338,7 +423,7 @@ fun AutoNaviScreen(prefs: Prefs) {
                 }
             }
             if (stops.isEmpty()) {
-                item { Text("마이크 버튼을 누르고 배송지를 말하거나, 주소를 입력해 추가하세요.", fontSize = 14.sp) }
+                item { Text("마이크 버튼을 누르고 배송지를 여러 곳 이어서 말한 뒤(곳마다 잠깐 쉬기) 다시 누르면 한꺼번에 추가됩니다. 주소를 직접 입력해도 됩니다.", fontSize = 14.sp) }
             }
             itemsIndexed(stops, key = { _, p -> p.id }) { i, p ->
                 val done = p.id in doneIds
