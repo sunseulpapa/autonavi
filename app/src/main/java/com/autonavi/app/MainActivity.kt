@@ -35,6 +35,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -301,24 +307,52 @@ fun AutoNaviScreen(prefs: Prefs) {
                     .padding(12.dp)
             ) {
                 summary?.let { Text(it, fontSize = 14.sp, modifier = Modifier.padding(bottom = 8.dp)) }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     OutlinedButton(
                         onClick = { optimize() }, enabled = !planning,
-                        modifier = Modifier.weight(1f).height(56.dp)
+                        modifier = Modifier.weight(1f).height(64.dp)
                     ) {
                         if (planning) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        else Text("최적 동선 계산", fontSize = 16.sp)
+                        else Text("최적 동선\n계산", fontSize = 16.sp, lineHeight = 18.sp)
                     }
-                    Button(onClick = { startNavi() }, modifier = Modifier.weight(1f).height(56.dp)) {
+                    // 운전 중에도 누르기 쉬운 큰 마이크 버튼 (배송지 여러 곳 연속 입력)
+                    LargeFloatingActionButton(
+                        onClick = { toggleContinuousVoice() },
+                        shape = CircleShape,
+                        containerColor = if (listening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(84.dp)
+                    ) {
+                        Icon(
+                            if (listening) Icons.Default.Stop else Icons.Default.Mic,
+                            if (listening) "음성 입력 끝" else "배송지 음성 입력",
+                            modifier = Modifier.size(44.dp),
+                            tint = if (listening) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                    Button(onClick = { startNavi() }, modifier = Modifier.weight(1f).height(64.dp)) {
                         Icon(Icons.Default.Navigation, null); Spacer(Modifier.width(4.dp))
-                        Text("티맵 안내 시작", fontSize = 16.sp)
+                        Text("티맵\n안내 시작", fontSize = 16.sp, lineHeight = 18.sp)
                     }
                 }
             }
         }
     ) { pad ->
+        val listState = rememberLazyListState()
+        val haptic = LocalHapticFeedback.current
+        val reorderState = rememberReorderableLazyListState(listState) { from, to ->
+            val fromIdx = stops.indexOfFirst { it.id == from.key }
+            val toIdx = stops.indexOfFirst { it.id == to.key }
+            if (fromIdx >= 0 && toIdx >= 0) {
+                stops = stops.toMutableList().apply { add(toIdx, removeAt(fromIdx)) }
+                summary = null
+            }
+        }
         LazyColumn(
-            Modifier.fillMaxSize().padding(pad).padding(horizontal = 12.dp),
+            state = listState,
+            modifier = Modifier.fillMaxSize().padding(pad).padding(horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // 출발지
@@ -370,11 +404,8 @@ fun AutoNaviScreen(prefs: Prefs) {
                                 if (searching) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                                 else Icon(Icons.Default.Search, "검색")
                             }
-                            IconButton(onClick = {
-                                if (inputTarget == InputTarget.START) startVoice(InputTarget.START) else toggleContinuousVoice()
-                            }) {
-                                if (listening) Icon(Icons.Default.Stop, "음성 입력 끝", tint = MaterialTheme.colorScheme.error)
-                                else Icon(Icons.Default.Mic, "음성 입력")
+                            if (inputTarget == InputTarget.START) {
+                                IconButton(onClick = { startVoice(InputTarget.START) }) { Icon(Icons.Default.Mic, "음성 입력") }
                             }
                         }
                     }
@@ -434,26 +465,46 @@ fun AutoNaviScreen(prefs: Prefs) {
                 }
             }
             if (stops.isEmpty()) {
-                item { Text("마이크 버튼을 누르고 배송지를 여러 곳 이어서 말한 뒤(곳마다 잠깐 쉬기) 다시 누르면 한꺼번에 추가됩니다. 주소를 직접 입력해도 됩니다.", fontSize = 14.sp) }
+                item { Text("아래 큰 마이크 버튼을 누르고 배송지를 여러 곳 이어서 말한 뒤(곳마다 잠깐 쉬기) 다시 누르면 한꺼번에 추가됩니다. 순서는 카드를 길게 눌러 끌어서 바꾸세요.", fontSize = 14.sp) }
             }
             itemsIndexed(stops, key = { _, p -> p.id }) { i, p ->
+                ReorderableItem(reorderState, key = p.id) { isDragging ->
                 val done = p.id in doneIds
-                Card(Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                val first = p.id in firstIds
+                Card(
+                    Modifier.fillMaxWidth().longPressDraggableHandle(
+                        onDragStarted = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
+                        onDragStopped = { prefs.stops = stops },
+                    ),
+                    elevation = CardDefaults.cardElevation(defaultElevation = if (isDragging) 8.dp else 1.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isDragging) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceVariant
+                    )
+                ) {
+                    Row(Modifier.heightIn(min = 72.dp).padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        // 끌어서 순서 바꾸는 손잡이 (카드 아무 곳이나 길게 눌러도 됨)
+                        Icon(
+                            Icons.Default.DragHandle, "끌어서 순서 바꾸기",
+                            modifier = Modifier.draggableHandle(
+                                onDragStarted = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
+                                onDragStopped = { prefs.stops = stops },
+                            ).padding(10.dp).size(28.dp),
+                            tint = MaterialTheme.colorScheme.outline
+                        )
+                        Text("${i + 1}", fontWeight = FontWeight.Bold, fontSize = 22.sp, modifier = Modifier.width(30.dp))
+                        Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                            Text(
+                                p.name, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                textDecoration = if (done) TextDecoration.LineThrough else null
+                            )
+                            if (p.address.isNotBlank()) Text(p.address, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (first) Text("📌 먼저 방문", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                            if (done) Text("✓ 배송 완료 (계산·안내에서 빠짐)", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
+                        }
                         Checkbox(checked = done, onCheckedChange = {
                             saveDone(if (it) doneIds + p.id else doneIds - p.id)
                         })
-                        Text("${i + 1}", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                            Text(
-                                p.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                textDecoration = if (done) TextDecoration.LineThrough else null
-                            )
-                            if (p.address.isNotBlank()) Text(p.address, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (p.id in firstIds) Text("📌 먼저 방문", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
-                            if (done) Text("✓ 배송 완료 (계산·안내에서 빠짐)", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
-                        }
-                        val first = p.id in firstIds
                         IconButton(onClick = {
                             saveFirst(if (first) firstIds - p.id else firstIds + p.id); summary = null
                         }) {
@@ -462,16 +513,11 @@ fun AutoNaviScreen(prefs: Prefs) {
                                 tint = if (first) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
                             )
                         }
-                        IconButton(enabled = i > 0, onClick = {
-                            saveStops(stops.toMutableList().apply { add(i - 1, removeAt(i)) }); summary = null
-                        }) { Icon(Icons.Default.KeyboardArrowUp, "위로") }
-                        IconButton(enabled = i < stops.lastIndex, onClick = {
-                            saveStops(stops.toMutableList().apply { add(i + 1, removeAt(i)) }); summary = null
-                        }) { Icon(Icons.Default.KeyboardArrowDown, "아래로") }
                         IconButton(onClick = {
                             saveStops(stops - p); saveDone(doneIds - p.id); saveFirst(firstIds - p.id); summary = null
                         }) { Icon(Icons.Default.Close, "삭제") }
                     }
+                }
                 }
             }
             item { Spacer(Modifier.height(16.dp)) }
