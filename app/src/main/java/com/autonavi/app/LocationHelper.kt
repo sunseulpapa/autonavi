@@ -14,7 +14,12 @@ object LocationHelper {
     @SuppressLint("MissingPermission")
     suspend fun current(context: Context): Place? {
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+        val candidates = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(LocationManager.FUSED_PROVIDER)
+            add(LocationManager.NETWORK_PROVIDER)
+            add(LocationManager.GPS_PROVIDER)
+        }
+        val providers = candidates
             .filter { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
 
         var loc: Location? = null

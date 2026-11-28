@@ -11,7 +11,9 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -36,6 +38,7 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val prefs = Prefs(this)
         TmapLauncher.init(this, prefs.appKey)
@@ -62,6 +65,7 @@ fun AutoNaviScreen(prefs: Prefs) {
     var doneIds by remember { mutableStateOf(prefs.doneIds) }
     var fixedStart by remember { mutableStateOf(prefs.fixedStart) }
     var currentLoc by remember { mutableStateOf<Place?>(null) }
+    var locStatus by remember { mutableStateOf("찾는 중") }
 
     var query by remember { mutableStateOf("") }
     var inputTarget by remember { mutableStateOf(InputTarget.STOP) }
@@ -76,10 +80,24 @@ fun AutoNaviScreen(prefs: Prefs) {
     fun saveDone(set: Set<String>) { doneIds = set; prefs.doneIds = set }
     val maxStops = Limits.maxStops(endMode)
 
+    fun hasLocPermission() =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+
+    suspend fun refreshLocation(): Place? {
+        if (!hasLocPermission()) { locStatus = "위치 권한 없음 · 눌러서 허용"; return null }
+        locStatus = "찾는 중"
+        val loc = LocationHelper.current(context)
+        if (loc != null) currentLoc = loc
+        else if (currentLoc == null) locStatus = "못 찾음 · GPS를 켜고 눌러서 다시 시도"
+        return loc ?: currentLoc
+    }
+
     suspend fun resolveStart(): Place? {
         fixedStart?.let { return it }
-        currentLoc = LocationHelper.current(context) ?: currentLoc
-        return currentLoc
+        return refreshLocation()
     }
 
     fun search(text: String) {
@@ -116,16 +134,18 @@ fun AutoNaviScreen(prefs: Prefs) {
     val locationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { granted ->
-        if (granted.values.any { it }) scope.launch { currentLoc = LocationHelper.current(context) }
+        scope.launch {
+            if (granted.values.any { it }) refreshLocation()
+            else locStatus = "위치 권한 없음 · 눌러서 허용"
+        }
     }
-    LaunchedEffect(Unit) {
-        val ok = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
-            PackageManager.PERMISSION_GRANTED
-        if (ok) currentLoc = LocationHelper.current(context)
+    fun askLocation() {
+        if (hasLocPermission()) scope.launch { refreshLocation() }
         else locationPermission.launch(
             arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         )
     }
+    LaunchedEffect(Unit) { askLocation() }
 
     val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         if (res.resultCode == Activity.RESULT_OK) {
@@ -204,7 +224,13 @@ fun AutoNaviScreen(prefs: Prefs) {
             )
         },
         bottomBar = {
-            Column(Modifier.fillMaxWidth().padding(12.dp)) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(12.dp)
+            ) {
                 summary?.let { Text(it, fontSize = 14.sp, modifier = Modifier.padding(bottom = 8.dp)) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
@@ -228,13 +254,13 @@ fun AutoNaviScreen(prefs: Prefs) {
         ) {
             // 출발지
             item {
-                Card(Modifier.fillMaxWidth()) {
+                Card(Modifier.fillMaxWidth().clickable(enabled = fixedStart == null && currentLoc == null) { askLocation() }) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.MyLocation, null)
                         Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                             Text("출발지", fontSize = 12.sp)
                             Text(
-                                fixedStart?.name ?: if (currentLoc != null) "현재 위치" else "현재 위치 (찾는 중)",
+                                fixedStart?.name ?: if (currentLoc != null) "현재 위치" else "현재 위치 ($locStatus)",
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
