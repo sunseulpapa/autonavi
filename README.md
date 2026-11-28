@@ -22,6 +22,6 @@
 무료 사용량(하루): 경유지 최적화 10 = 50회, POI 검색은 넉넉함. 경로 계산 버튼 1번 = 최적화 API 최대 1회.
 
 ## 빌드
-`main`에 푸시하면 GitHub Actions가 TMAP SDK를 내려받아 APK를 빌드하고 `latest` 릴리스에 올립니다.
-로컬 빌드: TMAP SDK zip(https://tmap-skopenapi.readme.io/reference/sdk)의 jar를 `app/libs/`에 넣고 `./gradlew assembleRelease`.
+`main`에 푸시하면 GitHub Actions가 APK를 빌드하고 `latest` 릴리스에 올립니다.
+TMAP SDK jar(https://tmap-skopenapi.readme.io/reference/sdk 의 Android SDK zip 안의 `com.skt.Tmap_*.jar`)는 `app/libs/`에 넣어 커밋합니다. SK 다운로드 서버가 해외(GitHub 빌드 서버)에서 접속되지 않기 때문입니다.
 SDK가 없으면 티맵에 다음 배송지 1곳씩만 넘깁니다.

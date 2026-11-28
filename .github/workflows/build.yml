@@ -19,21 +19,9 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      # TMAP SDK(경유지 5곳 넘기기용 TMapTapi)는 Maven에 없어 공식 사이트에서 받는다.
-      # 실패해도 빌드는 계속되고, 앱은 다음 배송지 1곳씩 안내하는 방식으로 동작한다.
-      - name: Download TMAP Android SDK
-        continue-on-error: true
-        run: |
-          set -e
-          mkdir -p /tmp/tmapsdk && cd /tmp/tmapsdk
-          curl -fsSL -o sdk.zip "https://tmapapi.sktelecom.com/download/%5BAndroid%5DTmapSDK_1.74.zip" \
-            || curl -fsSL -o sdk.zip "https://tmapapi.tmapmobility.com/download/%5BAndroid%5DTmapSDK_1.74.zip"
-          unzip -o -q sdk.zip
-          echo "SDK zip contents:"; find . -type f | head -50
-          find . -type f \( -iname '*.jar' -o -iname '*.aar' \) | grep -i -E 'tmap|skt' | while read f; do
-            echo "using $f"; cp "$f" "$GITHUB_WORKSPACE/app/libs/"
-          done
-          ls -la "$GITHUB_WORKSPACE/app/libs"
+      # TMAP SDK jar 는 app/libs 에 커밋해 둔다 (SK 서버가 해외 빌드 서버 접속을 막음).
+      - name: Show bundled SDK
+        run: ls -la app/libs
 
       - uses: gradle/actions/setup-gradle@v4
 
