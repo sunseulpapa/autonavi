@@ -19,9 +19,18 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      # TMAP SDK jar 는 app/libs 에 커밋해 둔다 (SK 서버가 해외 빌드 서버 접속을 막음).
-      - name: Show bundled SDK
-        run: ls -la app/libs
+      # TMAP SDK(TMapTapi: 경유지 5곳 넘기기). app/libs 에 jar 가 없으면 공식 사이트에서 받는다.
+      - name: Get TMAP Android SDK
+        run: |
+          if ls app/libs/*.jar >/dev/null 2>&1; then ls -la app/libs; exit 0; fi
+          mkdir -p /tmp/tmapsdk && cd /tmp/tmapsdk
+          curl -fsSL --retry 3 -o sdk.zip "https://tmapapi.tmapmobility.com/presigned-url/%5BAndroid%5DTmapSDK_1.77.zip"
+          unzip -o -q sdk.zip
+          find . -type f | head -50
+          find . -type f -iname '*.jar' | grep -i -E 'tmap|skt' | while read f; do
+            echo "using $f"; cp "$f" "$GITHUB_WORKSPACE/app/libs/"
+          done
+          ls "$GITHUB_WORKSPACE"/app/libs/*.jar
 
       - uses: gradle/actions/setup-gradle@v4
 
