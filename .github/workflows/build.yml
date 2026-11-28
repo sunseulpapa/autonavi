@@ -19,18 +19,10 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      # TMAP SDK(TMapTapi: 경유지 5곳 넘기기). app/libs 에 jar 가 없으면 공식 사이트에서 받는다.
-      - name: Get TMAP Android SDK
-        run: |
-          if ls app/libs/*.jar >/dev/null 2>&1; then ls -la app/libs; exit 0; fi
-          mkdir -p /tmp/tmapsdk && cd /tmp/tmapsdk
-          curl -fsSL --retry 3 -o sdk.zip "https://tmapapi.tmapmobility.com/presigned-url/%5BAndroid%5DTmapSDK_1.77.zip"
-          unzip -o -q sdk.zip
-          find . -type f | head -50
-          find . -type f -iname '*.jar' | grep -i -E 'tmap|skt' | while read f; do
-            echo "using $f"; cp "$f" "$GITHUB_WORKSPACE/app/libs/"
-          done
-          ls "$GITHUB_WORKSPACE"/app/libs/*.jar
+      # TMAP SDK jar(com.skt.Tmap_*.jar)는 app/libs 에 커밋해 둔다.
+      # 없으면 앱은 티맵에 다음 배송지 1곳씩만 넘기는 방식으로 빌드된다.
+      - name: Check TMAP SDK
+        run: ls -la app/libs; ls app/libs/*.jar 2>/dev/null || echo "::warning::TMAP SDK jar 없음 (경유지 일괄 전달 비활성)"
 
       - uses: gradle/actions/setup-gradle@v4
 
